@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	chroma "github.com/alecthomas/chroma/v2"
+	chroma "github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -1,8 +1,8 @@
 package highlight
 
 import (
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/styles"
 )
 
 // PlainStyle is a minimal syntax highlighting style for Chroma.

@@ -5,7 +5,7 @@ import (
 	"go/doc/comment"
 	"testing"
 
-	chroma "github.com/alecthomas/chroma/v2"
+	chroma "github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 	"go.abhg.dev/doc2go/internal/gosrc"
 	"go.abhg.dev/doc2go/internal/highlight"

@@ -3,7 +3,7 @@ package highlight
 import (
 	"sort"
 
-	chroma "github.com/alecthomas/chroma/v2"
+	chroma "github.com/alecthomas/chroma/v3"
 )
 
 // TokenIndex is a searchable collection of tokens.

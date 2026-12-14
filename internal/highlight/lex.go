@@ -2,8 +2,8 @@ package highlight
 
 import (
 	"braces.dev/errtrace"
-	chroma "github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	chroma "github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 )
 
 // GoLexer is a [Lexer] that recognizes Go.
