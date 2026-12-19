@@ -6,9 +6,11 @@ import (
 	"go/ast"
 	"go/doc"
 	"go/format"
+	"go/parser"
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"strconv"
 
 	"braces.dev/errtrace"
 )
@@ -88,6 +90,9 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 		return nil, nil, errtrace.Wrap(fmt.Errorf("format decl: %w", err))
 	}
 	src = buff.Bytes()
+	if gen, ok := decl.(*ast.GenDecl); ok && (gen.Tok == token.CONST || gen.Tok == token.VAR) && len(src) > _maxDisplayedStringBytes {
+		src = omitLongStringValues(src)
+	}
 
 	fset := token.NewFileSet()
 	file := fset.AddFile("", fset.Base(), len(src))
@@ -109,7 +114,7 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 					break
 				}
 
-				panic(fmt.Sprintf("Ran out of labels rendering:\n%s\nHave: %#v\nRemaining: %q", buff.String(), lb.labels, src[file.Offset(pos):]))
+				panic(fmt.Sprintf("Ran out of labels rendering:\n%s\nHave: %#v\nRemaining: %q", src, lb.labels, src[file.Offset(pos):]))
 			}
 			label, remaining = remaining[0], remaining[1:]
 		}
@@ -125,7 +130,51 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 		})
 	}
 
-	return buff.Bytes(), regions, nil
+	return src, regions, nil
+}
+
+const _maxDisplayedStringBytes = 128
+
+// omitLongStringValues replaces long string initializers in the rendered
+// declaration without modifying the original AST. Parse the formatted source
+// anew so the literal positions match the rendered bytes.
+func omitLongStringValues(src []byte) []byte {
+	const prefix = "package p\n"
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, "", append([]byte(prefix), src...), parser.SkipObjectResolution)
+	if err != nil || len(parsed.Decls) != 1 {
+		return src
+	}
+	decl, ok := parsed.Decls[0].(*ast.GenDecl)
+	if !ok || (decl.Tok != token.CONST && decl.Tok != token.VAR) {
+		return src
+	}
+	file := fset.File(parsed.Pos())
+
+	var out bytes.Buffer
+	var end int
+	for _, spec := range decl.Specs {
+		for _, expr := range spec.(*ast.ValueSpec).Values {
+			lit, ok := ast.Unparen(expr).(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING || len(lit.Value) <= _maxDisplayedStringBytes+2 {
+				continue
+			}
+			value, err := strconv.Unquote(lit.Value)
+			if err != nil || len(value) <= _maxDisplayedStringBytes {
+				continue
+			}
+
+			start := file.Offset(lit.Pos()) - len(prefix)
+			out.Write(src[end:start])
+			fmt.Fprintf(&out, "`` /* %d-byte literal not shown */", len(value))
+			end = file.Offset(lit.End()) - len(prefix)
+		}
+	}
+	if end == 0 {
+		return src
+	}
+	out.Write(src[end:])
+	return out.Bytes()
 }
 
 func (f *DeclFormatter) fileForDecl(decl ast.Decl) *ast.File {
