@@ -94,6 +94,59 @@ func TestDeclFormatter(t *testing.T) {
 			},
 		},
 		{
+			desc: "omit long escaped string in const group",
+			give: []string{
+				"const (",
+				`Wide, Short = "` + strings.Repeat(`\u00e9`, 65) + `", "short"`,
+				"Alias = Wide",
+				"Again",
+				")",
+			},
+			topLevel: []string{"Wide", "Short", "Alias", "Again"},
+			want: []string{
+				"const (",
+				"\t«Wide», «Short» = `` /* 130-byte literal not shown */, \"short\"",
+				"\t«Alias»       = «Wide»",
+				"\t«Again»",
+				")",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Wide"}},
+				{Label: &DeclLabel{Name: "Short"}},
+				{Label: &DeclLabel{Name: "Alias"}},
+				{Label: &EntityRefLabel{Name: "Wide"}},
+				{Label: &DeclLabel{Name: "Again"}},
+			},
+		},
+		{
+			desc:     "omit long raw multiline string",
+			give:     "var Block = `" + strings.Repeat("é", 64) + "\n`",
+			topLevel: []string{"Block"},
+			want:     "var «Block» = `` /* 129-byte literal not shown */",
+			regions:  []Region{{Label: &DeclLabel{Name: "Block"}}},
+		},
+		{
+			desc:     "preserve escaped string at the byte limit",
+			give:     `const Limit = "` + strings.Repeat(`\x61`, 128) + `"`,
+			topLevel: []string{"Limit"},
+			want:     `const «Limit» = "` + strings.Repeat(`\x61`, 128) + `"`,
+			regions:  []Region{{Label: &DeclLabel{Name: "Limit"}}},
+		},
+		{
+			desc:     "preserve long string inside function literal body",
+			give:     `var Factory = func() string { return "` + strings.Repeat("x", 129) + `" }`,
+			topLevel: []string{"Factory"},
+			want: []string{
+				`var «Factory» = func() «string» {`,
+				"\t" + `return "` + strings.Repeat("x", 129) + `"`,
+				`}`,
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Factory"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
+			},
+		},
+		{
 			desc: "value with type",
 			give: []string{
 				"type Bar int",
