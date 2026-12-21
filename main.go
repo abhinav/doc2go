@@ -15,7 +15,7 @@ import (
 	"text/template"
 
 	"braces.dev/errtrace"
-	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/alecthomas/chroma/v3/styles"
 	"go.abhg.dev/doc2go/internal/godoc"
 	"go.abhg.dev/doc2go/internal/gomod"
 	"go.abhg.dev/doc2go/internal/gosrc"

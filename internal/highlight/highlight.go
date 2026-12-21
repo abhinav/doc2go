@@ -8,8 +8,8 @@ import (
 	"sync"
 
 	"braces.dev/errtrace"
-	chroma "github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
+	chroma "github.com/alecthomas/chroma/v3"
+	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
 )
 
 // Highlighter turns [Code] into HTML.

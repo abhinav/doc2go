@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 )
 

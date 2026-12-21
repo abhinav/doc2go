@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"braces.dev/errtrace"
-	chroma "github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/styles"
+	chroma "github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/styles"
 	ff "github.com/peterbourgon/ff/v3"
 	"go.abhg.dev/doc2go/internal/flagvalue"
 )

@@ -1,6 +1,6 @@
 package highlight
 
-import chroma "github.com/alecthomas/chroma/v2"
+import chroma "github.com/alecthomas/chroma/v3"
 
 // Code is a code block comprised of multiple text nodes.
 type Code struct {

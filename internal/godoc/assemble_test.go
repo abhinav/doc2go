@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"braces.dev/errtrace"
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.abhg.dev/doc2go/internal/gosrc"
