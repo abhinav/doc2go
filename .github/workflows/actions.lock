@@ -7,6 +7,7 @@ workflows:
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f'
         - 'jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c'
+        - 'jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59'
     '.github/workflows/docs-build.yml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
@@ -82,6 +83,11 @@ dependencies:
         commit: 'sha1-a4f02ab5355a589de60d917a659ce617ed19b3de'
         owner_id: 24697112
         repo_id: 209873006
+    'jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59':
+        ref: 'v5.9.0'
+        commit: 'sha1-186c1e6956aee58542de6e7351b962c1cfdb5f59'
+        owner_id: 216188
+        repo_id: 738284564
     'jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c':
         ref: 'v4.3.0'
         commit: 'sha1-c2a87611a18de5b3828c5652fe268e992400cb5c'
