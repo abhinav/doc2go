@@ -2,6 +2,7 @@ package gosrc
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/doc"
@@ -14,7 +15,7 @@ import (
 	"braces.dev/errtrace"
 )
 
-// _maxDisplayedStringBytes is the maximum decoded length, in bytes,
+// _maxDisplayedStringBytes is the default maximum decoded length, in bytes,
 // of a string literal displayed in full.
 const _maxDisplayedStringBytes = 128
 
@@ -50,32 +51,46 @@ func (a typesInfoAdapter) ScopeOf(node ast.Node) *types.Scope {
 //
 // This may be re-used between declarations, but not across packages.
 type DeclFormatter struct {
-	fset     *token.FileSet
-	files    []*ast.File
-	topLevel map[string]struct{}
-	debug    bool
-	info     TypesInfo
+	fset         *token.FileSet
+	files        []*ast.File
+	topLevel     map[string]struct{}
+	info         TypesInfo
+	maxStringLen int
+	debug        bool
+}
+
+// DeclFormatterConfig configures a [DeclFormatter] for one package.
+type DeclFormatterConfig struct {
+	Fset          *token.FileSet // required
+	Files         []*ast.File
+	TopLevelDecls []string
+	Info          TypesInfo // required
+
+	// MaxStringLen is the maximum decoded length, in bytes,
+	// of a string literal displayed in full.
+	// Zero uses the default of 128 bytes.
+	// Set it to -1 to disable the limit.
+	MaxStringLen int
+
+	// Debug makes the formatter panic if it runs out of identifier labels.
+	Debug bool
 }
 
 // NewDeclFormatter builds a new DeclFormatter for the given package.
-func NewDeclFormatter(fset *token.FileSet, files []*ast.File, topLevelDecls []string, info TypesInfo) *DeclFormatter {
-	topLevel := make(map[string]struct{}, len(topLevelDecls))
-	for _, name := range topLevelDecls {
+func NewDeclFormatter(cfg DeclFormatterConfig) *DeclFormatter {
+	topLevel := make(map[string]struct{}, len(cfg.TopLevelDecls))
+	for _, name := range cfg.TopLevelDecls {
 		topLevel[name] = struct{}{}
 	}
 
 	return &DeclFormatter{
-		fset:     fset,
-		files:    files,
-		topLevel: topLevel,
-		info:     info,
+		fset:         cfg.Fset,
+		files:        cfg.Files,
+		topLevel:     topLevel,
+		info:         cfg.Info,
+		maxStringLen: cmp.Or(cfg.MaxStringLen, _maxDisplayedStringBytes),
+		debug:        cfg.Debug,
 	}
-}
-
-// Debug sets whether the formatter is in debug mode.
-// In debug mode, the formatter may panic.
-func (f *DeclFormatter) Debug(debug bool) {
-	f.debug = debug
 }
 
 // FormatDecl formats a declaration back into source code,
@@ -115,15 +130,15 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 			// the decoded string fits too.
 			// Escapes can take more space than the bytes they represent,
 			// so use strconv.Unquote to measure longer literals in decoded bytes.
-			// For example, this is how a []byte conversion renders
-			// when the string literal contains 129 copies of \x61.
+			// With a limit of 128 bytes, a []byte conversion of a string
+			// containing 129 copies of \x61 renders as follows.
 			//
 			//	[]byte(`` /* 129-byte literal not shown */)
-			if len(lit) <= _maxDisplayedStringBytes+2 { // include the quotes
+			if f.maxStringLen < 0 || len(lit)-2 <= f.maxStringLen { // exclude the quotes
 				continue
 			}
 			value, err := strconv.Unquote(lit)
-			if err != nil || len(value) <= _maxDisplayedStringBytes {
+			if err != nil || len(value) <= f.maxStringLen {
 				continue
 			}
 

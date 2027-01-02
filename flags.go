@@ -45,6 +45,7 @@ type params struct {
 
 	Embed            bool
 	Internal         bool
+	MaxStringLen     int
 	PkgDocs          []pathTemplate
 	FrontMatter      string
 	RelLinkStyle     relLinkStyle
@@ -90,6 +91,7 @@ func (cmd *cliParser) newFlagSet(cfg *configFileParser) (*params, *flag.FlagSet)
 	// HTML output:
 	flag.BoolVar(&p.Internal, "internal", false, "")
 	flag.BoolVar(&p.Embed, "embed", false, "")
+	flag.IntVar(&p.MaxStringLen, "max-string-len", 0, "")
 	flag.StringVar(&p.FrontMatter, "frontmatter", "", "")
 	flag.Var(flagvalue.ListOf(&p.PkgDocs), "pkg-doc", "")
 	flag.Var(&p.RelLinkStyle, "rel-link-style", "")

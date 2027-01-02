@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -233,6 +234,15 @@ func (cmd *mainCmd) run(ctx context.Context, opts *params) error {
 			Linker: &linker,
 			Lexer:  highlight.GoLexer,
 			Logger: cmd.log,
+			NewDeclFormatter: func(pkg *gosrc.Package) godoc.DeclFormatter {
+				return gosrc.NewDeclFormatter(gosrc.DeclFormatterConfig{
+					Fset:          pkg.Fset,
+					Files:         slices.Concat(pkg.Syntax, pkg.TestSyntax),
+					TopLevelDecls: pkg.TopLevelDecls,
+					Info:          gosrc.AdaptTypesInfo(pkg.Info),
+					MaxStringLen:  opts.MaxStringLen,
+				})
+			},
 		},
 		Pagefind: indexer,
 		Renderer: &html.Renderer{

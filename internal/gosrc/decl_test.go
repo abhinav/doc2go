@@ -31,6 +31,8 @@ func TestDeclFormatter(t *testing.T) {
 		// List of top-level declarations.
 		topLevel []string
 
+		maxStringLen int
+
 		// Formatted form of the last declaration in 'give'.
 		want any // string or []string
 
@@ -133,6 +135,14 @@ func TestDeclFormatter(t *testing.T) {
 			regions:  []Region{{Label: &DeclLabel{Name: "Limit"}}},
 		},
 		{
+			desc:         "disable the string limit",
+			maxStringLen: -1,
+			give:         `const Data = "` + strings.Repeat("x", 129) + `"`,
+			topLevel:     []string{"Data"},
+			want:         `const «Data» = "` + strings.Repeat("x", 129) + `"`,
+			regions:      []Region{{Label: &DeclLabel{Name: "Data"}}},
+		},
+		{
 			desc:     "omit long string inside function literal body",
 			give:     `var Factory = func() string { return "` + strings.Repeat("x", 129) + `" }`,
 			topLevel: []string{"Factory"},
@@ -147,19 +157,20 @@ func TestDeclFormatter(t *testing.T) {
 			},
 		},
 		{
-			desc: "preserve links after multiple omitted strings",
+			desc:         "preserve links after multiple omitted strings",
+			maxStringLen: 3,
 			give: []string{
 				`const Suffix = ".go"`,
 				"var Paths = []string{",
-				`"` + strings.Repeat("a", 129) + `" + Suffix,`,
-				`"` + strings.Repeat("b", 200) + `" + Suffix,`,
+				`"main" + Suffix,`,
+				`"flags" + Suffix,`,
 				"}",
 			},
 			topLevel: []string{"Suffix", "Paths"},
 			want: []string{
 				"var «Paths» = []«string»{",
-				"\t`` /* 129-byte literal not shown */ + «Suffix»,",
-				"\t`` /* 200-byte literal not shown */ + «Suffix»,",
+				"\t`` /* 4-byte literal not shown */ + «Suffix»,",
+				"\t`` /* 5-byte literal not shown */ + «Suffix»,",
 				"}",
 			},
 			regions: []Region{
@@ -1510,8 +1521,14 @@ type Foo s.Field`,
 				DisableUnusedImportCheck: true,
 			}).Check("example.com/mypkg", fset, []*ast.File{file}, &info)
 
-			df := NewDeclFormatter(fset, []*ast.File{file}, tt.topLevel, AdaptTypesInfo(&info))
-			df.Debug(true)
+			df := NewDeclFormatter(DeclFormatterConfig{
+				Fset:          fset,
+				Files:         []*ast.File{file},
+				TopLevelDecls: tt.topLevel,
+				Info:          AdaptTypesInfo(&info),
+				MaxStringLen:  tt.maxStringLen,
+				Debug:         true,
+			})
 			src, gotRegions, err := df.FormatDecl(file.Decls[len(file.Decls)-1])
 			require.NoError(t, err)
 

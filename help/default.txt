@@ -33,6 +33,11 @@ OPTIONS
 	generate partial HTML pages fit for embedding.
   -internal
 	include internal packages in package listings.
+  -max-string-len N
+	replace string literals in declarations with a placeholder
+	if they exceed N decoded bytes.
+	Zero uses the default of 128 bytes.
+	Set N to -1 to show all strings in full.
   -frontmatter FILE
 	generate front matter in HTML files via template in FILE.
 	See -help=frontmatter for more information.

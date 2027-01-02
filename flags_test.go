@@ -92,17 +92,19 @@ func TestCLIParser(t *testing.T) {
 				"-out", "build/site",
 				"-internal",
 				"-embed",
+				"-max-string-len", "64",
 				"std",
 				"example.com/...",
 			},
 			want: params{
-				Tags:      "foo,bar",
-				Debug:     "log.txt",
-				OutputDir: "build/site",
-				Config:    "doc2go.rc",
-				Internal:  true,
-				Embed:     true,
-				Patterns:  []string{"std", "example.com/..."},
+				MaxStringLen: 64,
+				Tags:         "foo,bar",
+				Debug:        "log.txt",
+				OutputDir:    "build/site",
+				Config:       "doc2go.rc",
+				Internal:     true,
+				Embed:        true,
+				Patterns:     []string{"std", "example.com/..."},
 			},
 		},
 		{
@@ -251,7 +253,7 @@ func TestCLIParser_Config(t *testing.T) {
 
 	t.Run("custom file", func(t *testing.T) {
 		cfgFile := filepath.Join(t.TempDir(), "config")
-		give := "embed true\nfrontmatter foo.tmpl\nhighlight tango\n"
+		give := "embed true\nfrontmatter foo.tmpl\nhighlight tango\nmax-string-len -1\n"
 		require.NoError(t,
 			os.WriteFile(cfgFile, []byte(give), 0o644))
 
@@ -261,12 +263,13 @@ func TestCLIParser_Config(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, &params{
-			Embed:       true,
-			FrontMatter: "foo.tmpl",
-			Highlight:   highlightParams{Theme: "tango"},
-			Config:      cfgFile,
-			OutputDir:   "_site",
-			Patterns:    []string{"./..."},
+			MaxStringLen: -1,
+			Embed:        true,
+			FrontMatter:  "foo.tmpl",
+			Highlight:    highlightParams{Theme: "tango"},
+			Config:       cfgFile,
+			OutputDir:    "_site",
+			Patterns:     []string{"./..."},
 		}, got)
 	})
 }

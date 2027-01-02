@@ -40,16 +40,6 @@ type DeclFormatter interface {
 
 var _ DeclFormatter = (*gosrc.DeclFormatter)(nil)
 
-// newDefaultDeclFormatter builds a DeclFormatter based on
-// [gosrc.DeclFormatter].
-func newDefaultDeclFormatter(pkg *gosrc.Package) DeclFormatter {
-	allSyntaxes := make([]*ast.File, len(pkg.Syntax)+len(pkg.TestSyntax))
-	copy(allSyntaxes, pkg.Syntax)
-	copy(allSyntaxes[len(pkg.Syntax):], pkg.TestSyntax)
-
-	return gosrc.NewDeclFormatter(pkg.Fset, allSyntaxes, pkg.TopLevelDecls, gosrc.AdaptTypesInfo(pkg.Info))
-}
-
 // Assembler assembles a [Package] from a [go/doc.Package].
 type Assembler struct {
 	Linker Linker      // required
@@ -58,10 +48,8 @@ type Assembler struct {
 	// Lexer used to highlight code blocks.
 	Lexer highlight.Lexer // required
 
-	// newDeclFormatter builds a DeclFormatter for the given package.
-	//
-	// This may be overriden from tests.
-	newDeclFormatter func(*gosrc.Package) DeclFormatter
+	// NewDeclFormatter builds a DeclFormatter for the given package.
+	NewDeclFormatter func(*gosrc.Package) DeclFormatter // required
 }
 
 // Assemble runs the assembler on the given doc.Package.
@@ -75,18 +63,13 @@ func (a *Assembler) Assemble(bpkg *gosrc.Package) (*Package, error) {
 		return nil, errtrace.Wrap(fmt.Errorf("assemble documentation: %w", err))
 	}
 
-	newDeclFormatter := newDefaultDeclFormatter
-	if a.newDeclFormatter != nil {
-		newDeclFormatter = a.newDeclFormatter
-	}
-
 	logger := a.Logger
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
 
 	return (&assembly{
-		fmt:        newDeclFormatter(bpkg),
+		fmt:        a.NewDeclFormatter(bpkg),
 		fset:       bpkg.Fset,
 		cparse:     dpkg.Parser(),
 		linker:     a.Linker,

@@ -1,4 +1,5 @@
-kind: Changed
+kind: Added
 body: >-
   Replace long string literals in declarations with placeholder strings.
+  Use `-max-string-len` to change the limit or `-max-string-len=-1` to disable it.
 time: 2027-01-01T16:07:34.1294-08:00
