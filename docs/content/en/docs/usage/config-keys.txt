@@ -6,6 +6,7 @@ frontmatter
 highlight
 home
 internal
+max-string-len
 out
 pagefind
 pkg-doc

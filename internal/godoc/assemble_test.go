@@ -620,7 +620,7 @@ func TestAssembler(t *testing.T) {
 			got, err := (&Assembler{
 				Linker:           &exampleLinker{},
 				Lexer:            &nopLexer{},
-				newDeclFormatter: newPlainDeclFormatter,
+				NewDeclFormatter: newPlainDeclFormatter,
 			}).Assemble(tt.give.Build(t))
 			require.NoError(t, err)
 
@@ -700,7 +700,7 @@ func TestAssembler_ImportFor(t *testing.T) {
 			got, err := (&Assembler{
 				Linker:           &exampleLinker{},
 				Lexer:            highlight.GoLexer,
-				newDeclFormatter: newPlainDeclFormatter,
+				NewDeclFormatter: newPlainDeclFormatter,
 			}).Assemble(pkg)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Import.Spans)
@@ -746,7 +746,7 @@ func TestAssembler_lexErrors(t *testing.T) {
 			Err: errors.New("great sadness"),
 		},
 		Logger:           log.New(&buff, "", 0),
-		newDeclFormatter: newPlainDeclFormatter,
+		NewDeclFormatter: newPlainDeclFormatter,
 	}).Assemble(pkg.Build(t))
 	require.NoError(t, err)
 

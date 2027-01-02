@@ -31,6 +31,8 @@ func TestDeclFormatter(t *testing.T) {
 		// List of top-level declarations.
 		topLevel []string
 
+		maxStringLen int
+
 		// Formatted form of the last declaration in 'give'.
 		want any // string or []string
 
@@ -91,6 +93,109 @@ func TestDeclFormatter(t *testing.T) {
 			want:     `var «Foo» = "foo"`,
 			regions: []Region{
 				{Label: &DeclLabel{Name: "Foo"}},
+			},
+		},
+		{
+			desc: "omit long escaped string in const group",
+			give: []string{
+				"const (",
+				`Wide, Short = "` + strings.Repeat(`\u00e9`, 65) + `", "short"`,
+				"Alias = Wide",
+				"Again",
+				")",
+			},
+			topLevel: []string{"Wide", "Short", "Alias", "Again"},
+			want: []string{
+				"const (",
+				"\t«Wide», «Short» = `` /* 130-byte literal not shown */, \"short\"",
+				"\t«Alias»       = «Wide»",
+				"\t«Again»",
+				")",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Wide"}},
+				{Label: &DeclLabel{Name: "Short"}},
+				{Label: &DeclLabel{Name: "Alias"}},
+				{Label: &EntityRefLabel{Name: "Wide"}},
+				{Label: &DeclLabel{Name: "Again"}},
+			},
+		},
+		{
+			desc:     "omit long raw multiline string",
+			give:     "var Block = `" + strings.Repeat("é", 64) + "\n`",
+			topLevel: []string{"Block"},
+			want:     "var «Block» = `` /* 129-byte literal not shown */",
+			regions:  []Region{{Label: &DeclLabel{Name: "Block"}}},
+		},
+		{
+			desc:     "preserve escaped string at the byte limit",
+			give:     `const Limit = "` + strings.Repeat(`\x61`, 128) + `"`,
+			topLevel: []string{"Limit"},
+			want:     `const «Limit» = "` + strings.Repeat(`\x61`, 128) + `"`,
+			regions:  []Region{{Label: &DeclLabel{Name: "Limit"}}},
+		},
+		{
+			desc:         "disable the string limit",
+			maxStringLen: -1,
+			give:         `const Data = "` + strings.Repeat("x", 129) + `"`,
+			topLevel:     []string{"Data"},
+			want:         `const «Data» = "` + strings.Repeat("x", 129) + `"`,
+			regions:      []Region{{Label: &DeclLabel{Name: "Data"}}},
+		},
+		{
+			desc:     "omit long string inside function literal body",
+			give:     `var Factory = func() string { return "` + strings.Repeat("x", 129) + `" }`,
+			topLevel: []string{"Factory"},
+			want: []string{
+				`var «Factory» = func() «string» {`,
+				"\treturn `` /* 129-byte literal not shown */",
+				`}`,
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Factory"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
+			},
+		},
+		{
+			desc:         "preserve links after multiple omitted strings",
+			maxStringLen: 3,
+			give: []string{
+				`const Suffix = ".go"`,
+				"var Paths = []string{",
+				`"main" + Suffix,`,
+				`"flags" + Suffix,`,
+				"}",
+			},
+			topLevel: []string{"Suffix", "Paths"},
+			want: []string{
+				"var «Paths» = []«string»{",
+				"\t`` /* 4-byte literal not shown */ + «Suffix»,",
+				"\t`` /* 5-byte literal not shown */ + «Suffix»,",
+				"}",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Paths"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
+				{Label: &EntityRefLabel{Name: "Suffix"}},
+				{Label: &EntityRefLabel{Name: "Suffix"}},
+			},
+		},
+		{
+			desc: "omit long struct tag",
+			give: []string{
+				"type Row struct {",
+				"Value string `json:\"" + strings.Repeat("x", 129) + "\"`",
+				"}",
+			},
+			topLevel: []string{"Row"},
+			want: []string{
+				"type Row struct {",
+				"\t«Value» «string» `` /* 136-byte literal not shown */",
+				"}",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Parent: "Row", Name: "Value"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
 			},
 		},
 		{
@@ -1416,8 +1521,14 @@ type Foo s.Field`,
 				DisableUnusedImportCheck: true,
 			}).Check("example.com/mypkg", fset, []*ast.File{file}, &info)
 
-			df := NewDeclFormatter(fset, []*ast.File{file}, tt.topLevel, AdaptTypesInfo(&info))
-			df.Debug(true)
+			df := NewDeclFormatter(DeclFormatterConfig{
+				Fset:          fset,
+				Files:         []*ast.File{file},
+				TopLevelDecls: tt.topLevel,
+				Info:          AdaptTypesInfo(&info),
+				MaxStringLen:  tt.maxStringLen,
+				Debug:         true,
+			})
 			src, gotRegions, err := df.FormatDecl(file.Decls[len(file.Decls)-1])
 			require.NoError(t, err)
 

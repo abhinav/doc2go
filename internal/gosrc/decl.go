@@ -2,6 +2,7 @@ package gosrc
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/doc"
@@ -9,9 +10,14 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"strconv"
 
 	"braces.dev/errtrace"
 )
+
+// _maxDisplayedStringBytes is the default maximum decoded length, in bytes,
+// of a string literal displayed in full.
+const _maxDisplayedStringBytes = 128
 
 // TypesInfo provides type and scope information for identifiers.
 type TypesInfo interface {
@@ -45,36 +51,52 @@ func (a typesInfoAdapter) ScopeOf(node ast.Node) *types.Scope {
 //
 // This may be re-used between declarations, but not across packages.
 type DeclFormatter struct {
-	fset     *token.FileSet
-	files    []*ast.File
-	topLevel map[string]struct{}
-	debug    bool
-	info     TypesInfo
+	fset         *token.FileSet
+	files        []*ast.File
+	topLevel     map[string]struct{}
+	info         TypesInfo
+	maxStringLen int
+	debug        bool
+}
+
+// DeclFormatterConfig configures a [DeclFormatter] for one package.
+type DeclFormatterConfig struct {
+	Fset          *token.FileSet // required
+	Files         []*ast.File
+	TopLevelDecls []string
+	Info          TypesInfo // required
+
+	// MaxStringLen is the maximum decoded length, in bytes,
+	// of a string literal displayed in full.
+	// Zero uses the default of 128 bytes.
+	// Set it to -1 to disable the limit.
+	MaxStringLen int
+
+	// Debug makes the formatter panic if it runs out of identifier labels.
+	Debug bool
 }
 
 // NewDeclFormatter builds a new DeclFormatter for the given package.
-func NewDeclFormatter(fset *token.FileSet, files []*ast.File, topLevelDecls []string, info TypesInfo) *DeclFormatter {
-	topLevel := make(map[string]struct{}, len(topLevelDecls))
-	for _, name := range topLevelDecls {
+func NewDeclFormatter(cfg DeclFormatterConfig) *DeclFormatter {
+	topLevel := make(map[string]struct{}, len(cfg.TopLevelDecls))
+	for _, name := range cfg.TopLevelDecls {
 		topLevel[name] = struct{}{}
 	}
 
 	return &DeclFormatter{
-		fset:     fset,
-		files:    files,
-		topLevel: topLevel,
-		info:     info,
+		fset:         cfg.Fset,
+		files:        cfg.Files,
+		topLevel:     topLevel,
+		info:         cfg.Info,
+		maxStringLen: cmp.Or(cfg.MaxStringLen, _maxDisplayedStringBytes),
+		debug:        cfg.Debug,
 	}
-}
-
-// Debug sets whether the formatter is in debug mode.
-// In debug mode, the formatter may panic.
-func (f *DeclFormatter) Debug(debug bool) {
-	f.debug = debug
 }
 
 // FormatDecl formats a declaration back into source code,
 // and reports regions inside it where anything of note happens.
+// It replaces long string literals with an empty string
+// and a comment giving the byte count.
 func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region, err error) {
 	lb := labeler{
 		file:     f.fileForDecl(decl),
@@ -94,38 +116,68 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 	var scan scanner.Scanner
 	scan.Init(file, src, nil, scanner.ScanComments)
 
+	// After each omission, out holds the rendered form of src[:lastOffset].
+	// The scanner continues to report offsets in the original source.
+	var out []byte
+	var lastOffset int
 	remaining := lb.labels
 	pos, tok, lit := scan.Scan()
 
 	for ; tok != token.EOF; pos, tok, lit = scan.Scan() {
-		var label Label
-		if tok == token.IDENT {
+		switch tok {
+		case token.STRING:
+			// If the source text between the quotes fits the limit,
+			// the decoded string fits too.
+			// Escapes can take more space than the bytes they represent,
+			// so use strconv.Unquote to measure longer literals in decoded bytes.
+			// With a limit of 128 bytes, a []byte conversion of a string
+			// containing 129 copies of \x61 renders as follows.
+			//
+			//	[]byte(`` /* 129-byte literal not shown */)
+			if f.maxStringLen < 0 || len(lit)-2 <= f.maxStringLen { // exclude the quotes
+				continue
+			}
+			value, err := strconv.Unquote(lit)
+			if err != nil || len(value) <= f.maxStringLen {
+				continue
+			}
+
+			start := file.Offset(pos)
+			out = append(out, src[lastOffset:start]...)
+			out = fmt.Appendf(out, "`` /* %d-byte literal not shown */", len(value))
+			lastOffset = start + len(lit)
+
+		case token.IDENT:
 			// There's an identifier but no label for it.
 			// This is a bug. Fail silently.
 			if len(remaining) == 0 {
 				// TODO: Don't fail silently.
 				// Log this and tell users to try debug mode.
 				if !f.debug {
-					break
+					continue
 				}
 
-				panic(fmt.Sprintf("Ran out of labels rendering:\n%s\nHave: %#v\nRemaining: %q", buff.String(), lb.labels, src[file.Offset(pos):]))
+				panic(fmt.Sprintf("Ran out of labels rendering:\n%s\nHave: %#v\nRemaining: %q", src, lb.labels, src[file.Offset(pos):]))
 			}
+			var label Label
 			label, remaining = remaining[0], remaining[1:]
+			if label == nil {
+				continue
+			}
+			regions = append(regions, Region{
+				Label:  label,
+				Offset: len(out) + (file.Offset(pos) - lastOffset),
+				Length: len(lit),
+			})
 		}
-
-		if label == nil {
-			// Ignore this token.
-			continue
-		}
-		regions = append(regions, Region{
-			Label:  label,
-			Offset: file.Offset(pos),
-			Length: len(lit),
-		})
 	}
 
-	return buff.Bytes(), regions, nil
+	// After an omission, append the source following the last replacement.
+	// If no literals were omitted, src already holds the complete result.
+	if out != nil {
+		src = append(out, src[lastOffset:]...)
+	}
+	return src, regions, nil
 }
 
 func (f *DeclFormatter) fileForDecl(decl ast.Decl) *ast.File {
@@ -348,9 +400,6 @@ func (lb *labeler) Visit(n ast.Node) (next ast.Visitor) {
 		default:
 			lb.ignore()
 		}
-
-		// TODO: long literal truncation
-		// case *ast.BasicLit, *ast.CompositeLit:
 
 	default:
 		return lb
