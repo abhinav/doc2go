@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/doc"
 	"go/format"
-	"go/parser"
 	"go/scanner"
 	"go/token"
 	"go/types"
@@ -14,6 +13,10 @@ import (
 
 	"braces.dev/errtrace"
 )
+
+// _maxDisplayedStringBytes is the maximum decoded length, in bytes,
+// of a string literal displayed in full.
+const _maxDisplayedStringBytes = 128
 
 // TypesInfo provides type and scope information for identifiers.
 type TypesInfo interface {
@@ -77,6 +80,8 @@ func (f *DeclFormatter) Debug(debug bool) {
 
 // FormatDecl formats a declaration back into source code,
 // and reports regions inside it where anything of note happens.
+// It replaces long string literals with an empty string
+// and a comment giving the byte count.
 func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region, err error) {
 	lb := labeler{
 		file:     f.fileForDecl(decl),
@@ -90,91 +95,74 @@ func (f *DeclFormatter) FormatDecl(decl ast.Decl) (src []byte, regions []Region,
 		return nil, nil, errtrace.Wrap(fmt.Errorf("format decl: %w", err))
 	}
 	src = buff.Bytes()
-	if gen, ok := decl.(*ast.GenDecl); ok && (gen.Tok == token.CONST || gen.Tok == token.VAR) && len(src) > _maxDisplayedStringBytes {
-		src = omitLongStringValues(src)
-	}
 
 	fset := token.NewFileSet()
 	file := fset.AddFile("", fset.Base(), len(src))
 	var scan scanner.Scanner
 	scan.Init(file, src, nil, scanner.ScanComments)
 
+	// After each omission, out holds the rendered form of src[:lastOffset].
+	// The scanner continues to report offsets in the original source.
+	var out []byte
+	var lastOffset int
 	remaining := lb.labels
 	pos, tok, lit := scan.Scan()
 
 	for ; tok != token.EOF; pos, tok, lit = scan.Scan() {
-		var label Label
-		if tok == token.IDENT {
+		switch tok {
+		case token.STRING:
+			// If the source text between the quotes fits the limit,
+			// the decoded string fits too.
+			// Escapes can take more space than the bytes they represent,
+			// so use strconv.Unquote to measure longer literals in decoded bytes.
+			// For example, this is how a []byte conversion renders
+			// when the string literal contains 129 copies of \x61.
+			//
+			//	[]byte(`` /* 129-byte literal not shown */)
+			if len(lit) <= _maxDisplayedStringBytes+2 { // include the quotes
+				continue
+			}
+			value, err := strconv.Unquote(lit)
+			if err != nil || len(value) <= _maxDisplayedStringBytes {
+				continue
+			}
+
+			start := file.Offset(pos)
+			out = append(out, src[lastOffset:start]...)
+			out = fmt.Appendf(out, "`` /* %d-byte literal not shown */", len(value))
+			lastOffset = start + len(lit)
+
+		case token.IDENT:
 			// There's an identifier but no label for it.
 			// This is a bug. Fail silently.
 			if len(remaining) == 0 {
 				// TODO: Don't fail silently.
 				// Log this and tell users to try debug mode.
 				if !f.debug {
-					break
+					continue
 				}
 
 				panic(fmt.Sprintf("Ran out of labels rendering:\n%s\nHave: %#v\nRemaining: %q", src, lb.labels, src[file.Offset(pos):]))
 			}
+			var label Label
 			label, remaining = remaining[0], remaining[1:]
+			if label == nil {
+				continue
+			}
+			regions = append(regions, Region{
+				Label:  label,
+				Offset: len(out) + (file.Offset(pos) - lastOffset),
+				Length: len(lit),
+			})
 		}
-
-		if label == nil {
-			// Ignore this token.
-			continue
-		}
-		regions = append(regions, Region{
-			Label:  label,
-			Offset: file.Offset(pos),
-			Length: len(lit),
-		})
 	}
 
+	// After an omission, append the source following the last replacement.
+	// If no literals were omitted, src already holds the complete result.
+	if out != nil {
+		src = append(out, src[lastOffset:]...)
+	}
 	return src, regions, nil
-}
-
-const _maxDisplayedStringBytes = 128
-
-// omitLongStringValues replaces long string initializers in the rendered
-// declaration without modifying the original AST. Parse the formatted source
-// anew so the literal positions match the rendered bytes.
-func omitLongStringValues(src []byte) []byte {
-	const prefix = "package p\n"
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, "", append([]byte(prefix), src...), parser.SkipObjectResolution)
-	if err != nil || len(parsed.Decls) != 1 {
-		return src
-	}
-	decl, ok := parsed.Decls[0].(*ast.GenDecl)
-	if !ok || (decl.Tok != token.CONST && decl.Tok != token.VAR) {
-		return src
-	}
-	file := fset.File(parsed.Pos())
-
-	var out bytes.Buffer
-	var end int
-	for _, spec := range decl.Specs {
-		for _, expr := range spec.(*ast.ValueSpec).Values {
-			lit, ok := ast.Unparen(expr).(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING || len(lit.Value) <= _maxDisplayedStringBytes+2 {
-				continue
-			}
-			value, err := strconv.Unquote(lit.Value)
-			if err != nil || len(value) <= _maxDisplayedStringBytes {
-				continue
-			}
-
-			start := file.Offset(lit.Pos()) - len(prefix)
-			out.Write(src[end:start])
-			fmt.Fprintf(&out, "`` /* %d-byte literal not shown */", len(value))
-			end = file.Offset(lit.End()) - len(prefix)
-		}
-	}
-	if end == 0 {
-		return src
-	}
-	out.Write(src[end:])
-	return out.Bytes()
 }
 
 func (f *DeclFormatter) fileForDecl(decl ast.Decl) *ast.File {
@@ -397,9 +385,6 @@ func (lb *labeler) Visit(n ast.Node) (next ast.Visitor) {
 		default:
 			lb.ignore()
 		}
-
-		// TODO: long literal truncation
-		// case *ast.BasicLit, *ast.CompositeLit:
 
 	default:
 		return lb

@@ -1,0 +1,4 @@
+kind: Changed
+body: >-
+  Replace long string literals in declarations with placeholder strings.
+time: 2027-01-01T16:07:34.1294-08:00

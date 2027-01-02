@@ -133,16 +133,57 @@ func TestDeclFormatter(t *testing.T) {
 			regions:  []Region{{Label: &DeclLabel{Name: "Limit"}}},
 		},
 		{
-			desc:     "preserve long string inside function literal body",
+			desc:     "omit long string inside function literal body",
 			give:     `var Factory = func() string { return "` + strings.Repeat("x", 129) + `" }`,
 			topLevel: []string{"Factory"},
 			want: []string{
 				`var «Factory» = func() «string» {`,
-				"\t" + `return "` + strings.Repeat("x", 129) + `"`,
+				"\treturn `` /* 129-byte literal not shown */",
 				`}`,
 			},
 			regions: []Region{
 				{Label: &DeclLabel{Name: "Factory"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
+			},
+		},
+		{
+			desc: "preserve links after multiple omitted strings",
+			give: []string{
+				`const Suffix = ".go"`,
+				"var Paths = []string{",
+				`"` + strings.Repeat("a", 129) + `" + Suffix,`,
+				`"` + strings.Repeat("b", 200) + `" + Suffix,`,
+				"}",
+			},
+			topLevel: []string{"Suffix", "Paths"},
+			want: []string{
+				"var «Paths» = []«string»{",
+				"\t`` /* 129-byte literal not shown */ + «Suffix»,",
+				"\t`` /* 200-byte literal not shown */ + «Suffix»,",
+				"}",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Name: "Paths"}},
+				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
+				{Label: &EntityRefLabel{Name: "Suffix"}},
+				{Label: &EntityRefLabel{Name: "Suffix"}},
+			},
+		},
+		{
+			desc: "omit long struct tag",
+			give: []string{
+				"type Row struct {",
+				"Value string `json:\"" + strings.Repeat("x", 129) + "\"`",
+				"}",
+			},
+			topLevel: []string{"Row"},
+			want: []string{
+				"type Row struct {",
+				"\t«Value» «string» `` /* 136-byte literal not shown */",
+				"}",
+			},
+			regions: []Region{
+				{Label: &DeclLabel{Parent: "Row", Name: "Value"}},
 				{Label: &EntityRefLabel{ImportPath: Builtin, Name: "string"}},
 			},
 		},
